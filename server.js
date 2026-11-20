@@ -3,8 +3,8 @@ import fetch from "node-fetch";
 import crypto from "crypto";
 const app = express();
 const PORT = process.env.PORT || 10000;
-const PIXEL_ID = process.env.PIXEL_ID || "1439883844779376";
-const ACCESS_TOKEN = process.env.ACCESS_TOKEN || "EAAjAKi7YPU0BS2ToKRkPG9qx3seAQzbSpQmEVEvpo0rKootepxXCesfscS0ynmQWH57icGaEZCULqga5cJfJPflOxeJxbLkOZCZAFhrswcDFgvrmoVYbqvVzgm8YQJ0z6eGYQ1ve9hqY7TxZA6ZCkuG5Kcrnjtt03CZCVCeSfHJ3K3A8NYT2UN0MesNGbT9yVPhAZDZD";
+const PIXEL_ID = process.env.PIXEL_ID || "1880656896428709";
+const ACCESS_TOKEN = process.env.ACCESS_TOKEN || "EAAjAKi7YPU0BTADqzP4fsm5e4ZAqItkoIvcQgikZCxK0kX2U4rHVUuHWTdDY7GkOGxMuUSEZA1c9avIjW6vOfz0lyMftS9ZAT2aqRT8sZCNI57TGXGDzW1FiB8xV6evgWHZAsChunBHVaa86QGKVNRqr60k5OKKOy0mohrNNXfa7vMYjNCm9HZCy6323HcjIZB0ZBaQZDZD";
 const API_VERSION = "v21.0";
 
 const hash = (value) =>
