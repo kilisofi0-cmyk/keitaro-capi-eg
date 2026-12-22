@@ -11,65 +11,12 @@ const hash = (value) =>
   value ? crypto.createHash("sha256").update(String(value).trim().toLowerCase()).digest("hex") : undefined;
 const isReal = (val) => val && !val.includes("{") && val.trim() !== "";
 
-// Разбирает conversion_time из Кейтаро.
-// Понимает и unix-timestamp (число секунд), и строку-дату "2026-06-23 01:12:17".
-// Возвращает время в секундах или null, если разобрать не удалось.
-function parseConversionTime(raw) {
-  if (!isReal(raw)) return null;
-  const s = String(raw).trim();
-
-  // Вариант 1: чистое число (unix timestamp)
-  if (/^\d+$/.test(s)) {
-    let num = parseInt(s, 10);
-    // если это миллисекунды (13 знаков) - переводим в секунды
-    if (s.length >= 13) num = Math.floor(num / 1000);
-    return num;
-  }
-
-  // Вариант 2: строка-дата. Кейтаро обычно отдаёт в UTC.
-  // Заменяем пробел на 'T' и добавляем Z, чтобы трактовать как UTC.
-  let iso = s.replace(" ", "T");
-  if (!/[zZ]|[+\-]\d\d:?\d\d$/.test(iso)) {
-    iso += "Z";
-  }
-  const ms = Date.parse(iso);
-  if (!isNaN(ms)) return Math.floor(ms / 1000);
-
-  return null;
-}
-
 app.get("/capi", async (req, res) => {
-  const { event, subid, amount, fbclid, fbp, ua, ip, landing, conversion_time, test_event_code } = req.query;
+  const { event, subid, amount, fbclid, fbp, ua, ip, landing, test_event_code } = req.query;
   console.log("📩 Входящий постбек:", req.query);
 
   if (!subid) {
     return res.status(400).json({ status: "error", message: "Missing subid" });
-  }
-
-  const now = Math.floor(Date.now() / 1000);
-
-  // --- Реальное время конверсии ---
-  // Берём conversion_time из ПП. Если его нет/кривой - откатываемся на now.
-  let event_time = parseConversionTime(conversion_time);
-  if (event_time === null) {
-    event_time = now;
-    console.log(`⚠️ conversion_time не распознан ('${conversion_time}'), ставлю текущее время`);
-  }
-
-  // Защита от "будущего": если время конверсии оказалось больше текущего
-  // (рассинхрон часов и т.п.) - подрезаем до now.
-  if (event_time > now + 60) {
-    console.log(`⚠️ conversion_time в будущем, подрезаю до now`);
-    event_time = now;
-  }
-
-  // --- Отсечка слишком старых конверсий ---
-  // FB не принимает события старше 7 дней. Такие не шлём - они только
-  // портят качество данных и всё равно будут отвергнуты.
-  const ageDays = (now - event_time) / 86400;
-  if (ageDays > 7) {
-    console.log(`⏭️ SKIP ${subid}: конверсия старше 7 дней (${ageDays.toFixed(1)} дн), FB не примет`);
-    return res.json({ status: "skipped_old", age_days: Number(ageDays.toFixed(1)) });
   }
 
   let cleanDomain = "orbitflow.lol";
@@ -78,15 +25,14 @@ app.get("/capi", async (req, res) => {
   }
   const event_source_url = `https://${cleanDomain}/`;
 
-  // --- fbc с правильным временем ---
-  // Внутри fbc timestamp должен соответствовать времени клика/конверсии,
-  // а не моменту прихода постбека. Используем event_time.
+  // --- fbc timestamp в МИЛЛИСЕКУНДАХ (как требует FB) ---
   const fbc = isReal(fbclid)
-    ? `fb.1.${event_time}.${fbclid}`
+    ? `fb.1.${Date.now()}.${fbclid}`
     : undefined;
 
+  // --- Case-insensitive: "Sale", "sale", "SALE" → Purchase ---
   let event_name;
-  if (event === "sale") {
+  if (event && event.toLowerCase() === "sale") {
     event_name = "Purchase";
   } else {
     event_name = "CompleteRegistration";
@@ -105,7 +51,7 @@ app.get("/capi", async (req, res) => {
 
   const eventData = {
     event_name,
-    event_time,
+    event_time: Math.floor(Date.now() / 1000),  // event_time остаётся в секундах
     action_source: "website",
     event_id,
     event_source_url,
@@ -128,14 +74,12 @@ app.get("/capi", async (req, res) => {
       headers: { "Content-Type": "application/json" },
     });
     const result = await response.json();
-
     if (result.error) {
       console.error(`❌ FB error для ${subid}:`, result.error);
       return res.status(400).json({ status: "fb_error", fb: result });
     }
-
-    console.log(`✅ ${event_name} для ${subid} time=${event_time} (${ageDays.toFixed(2)}дн): events_received=${result.events_received}`);
-    return res.json({ status: "OK", event: event_name, event_time, fb: result });
+    console.log(`✅ ${event_name} для ${subid}: events_received=${result.events_received}`);
+    return res.json({ status: "OK", event: event_name, fb: result });
   } catch (error) {
     console.error("❌ Ошибка отправки:", error.message);
     return res.status(500).json({ status: "error", message: error.message });
@@ -143,5 +87,4 @@ app.get("/capi", async (req, res) => {
 });
 
 app.get("/", (req, res) => res.json({ status: "alive" }));
-
 app.listen(PORT, () => console.log(`🚀 CAPI сервер на порту ${PORT}`));
